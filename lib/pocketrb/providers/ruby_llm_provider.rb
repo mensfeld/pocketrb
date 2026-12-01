@@ -218,7 +218,7 @@ module Pocketrb
       # @return [LLMResponse] structured response
       def parse_ruby_llm_response(response, model)
         tool_calls = (response.tool_calls || {}).values.map do |tc|
-          ToolCall.new(id: tc.id, name: tc.name, arguments: tc.arguments)
+          ToolCall.new(id: tc.provider_call_id, name: tc.name, arguments: tc.arguments)
         end
 
         LLMResponse.new(
