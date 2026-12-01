@@ -30,7 +30,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency "fugit", "~> 1.11"
   spec.add_dependency "json", ">= 2.7", "< 4"
   spec.add_dependency "playwright-ruby-client", "~> 1.58"
-  spec.add_dependency "ruby_llm", "~> 2.0"
+  spec.add_dependency "ruby_llm", "~> 2.2"
   spec.add_dependency "telegram-bot-ruby", "~> 2.0"
   spec.add_dependency "thor", "~> 1.3"
   spec.add_dependency "tty-spinner", "~> 0.9"
