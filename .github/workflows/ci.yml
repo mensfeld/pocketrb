@@ -6,6 +6,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [ master ]
   schedule:
     - cron:  '0 1 * * *'
@@ -15,6 +16,7 @@ permissions:
 
 jobs:
   specs:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
@@ -44,6 +46,7 @@ jobs:
         run: bundle exec rspec
 
   rubocop:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 5
     runs-on: ubuntu-latest
     env:
@@ -61,6 +64,7 @@ jobs:
         run: bundle exec rubocop
 
   yard-lint:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 5
     runs-on: ubuntu-latest
     env:
@@ -78,6 +82,7 @@ jobs:
         run: bundle exec yard-lint lib/
 
   lostconf:
+    if: github.event.pull_request.draft != true
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
@@ -97,7 +102,7 @@ jobs:
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    if: always()
+    if: (always()) && github.event.pull_request.draft != true
     needs:
       - rubocop
       - specs
