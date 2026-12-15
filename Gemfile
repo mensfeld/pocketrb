@@ -11,5 +11,5 @@ group :development, :test do
   gem "simplecov", "~> 1.0", require: false
   gem "vcr", "~> 6.2"
   gem "warning", "~> 1.4"
-  gem "webmock", "~> 3.18"
+  gem "webmock", "~> 4.0"
 end
