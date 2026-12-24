@@ -1,0 +1,8 @@
+# zizmor configuration (https://docs.zizmor.sh/configuration/).
+rules:
+  # The self-repository audit wants a local action referenced as `uses: $/...`
+  # instead of `./...`, but actionlint rejects that form. pocketrb has no local
+  # actions today; the disable keeps a future `./` action from failing on a form
+  # the surrounding tooling cannot lint.
+  self-repository:
+    disable: true
