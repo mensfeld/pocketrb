@@ -271,6 +271,165 @@ RSpec.describe Pocketrb::Tools::Registry do
         registry.execute("failing", {})
       end.to raise_error(Pocketrb::ToolError, /Tool execution failed/)
     end
+
+    it "wraps a LoadError in ToolError" do
+      load_error_tool = Class.new(Pocketrb::Tools::Base) do
+        def name
+          "needs_gem"
+        end
+
+        def description
+          "Requires a gem that is not installed"
+        end
+
+        def execute
+          raise LoadError, "cannot load such file -- some_optional_gem_not_installed"
+        end
+      end
+
+      registry.register_class(load_error_tool)
+
+      expect do
+        registry.execute("needs_gem", {})
+      end.to raise_error(
+        Pocketrb::ToolError,
+        "Tool execution failed: cannot load such file -- some_optional_gem_not_installed"
+      )
+    end
+
+    it "wraps a MissingDependencyError in ToolError and keeps its message" do
+      missing_dependency_tool = Class.new(Pocketrb::Tools::Base) do
+        def name
+          "needs_optional_gem"
+        end
+
+        def description
+          "Requires an optional gem that is not installed"
+        end
+
+        def execute
+          raise Pocketrb::MissingDependencyError,
+                "The WhatsApp channel needs the websocket-client-simple gem. " \
+                "Add `gem \"websocket-client-simple\"` to your Gemfile or run: gem install websocket-client-simple"
+        end
+      end
+
+      registry.register_class(missing_dependency_tool)
+
+      expect do
+        registry.execute("needs_optional_gem", {})
+      end.to raise_error(
+        Pocketrb::ToolError,
+        "Tool execution failed: The WhatsApp channel needs the websocket-client-simple gem. " \
+        "Add `gem \"websocket-client-simple\"` to your Gemfile or run: gem install websocket-client-simple"
+      )
+    end
+
+    it "wraps the NotImplementedError of a tool without execute in ToolError" do
+      incomplete_tool = Class.new(Pocketrb::Tools::Base) do
+        def name
+          "incomplete"
+        end
+
+        def description
+          "Defines no execute"
+        end
+      end
+
+      registry.register_class(incomplete_tool)
+
+      expect do
+        registry.execute("incomplete", {})
+      end.to raise_error(Pocketrb::ToolError, /#execute must be implemented/)
+    end
+
+    it "wraps a plain ScriptError in ToolError" do
+      script_error_tool = Class.new(Pocketrb::Tools::Base) do
+        def name
+          "broken_script"
+        end
+
+        def description
+          "Raises a plain ScriptError"
+        end
+
+        def execute
+          raise ScriptError, "invalid bytecode in instruction sequence"
+        end
+      end
+
+      registry.register_class(script_error_tool)
+
+      expect do
+        registry.execute("broken_script", {})
+      end.to raise_error(Pocketrb::ToolError, "Tool execution failed: invalid bytecode in instruction sequence")
+    end
+
+    it "does not wrap Interrupt" do
+      interrupting_tool = Class.new(Pocketrb::Tools::Base) do
+        def name
+          "interrupting"
+        end
+
+        def description
+          "Interrupts"
+        end
+
+        def execute
+          raise Interrupt
+        end
+      end
+
+      registry.register_class(interrupting_tool)
+
+      expect do
+        registry.execute("interrupting", {})
+      end.to raise_error(Interrupt)
+    end
+
+    it "does not wrap SystemExit" do
+      exiting_tool = Class.new(Pocketrb::Tools::Base) do
+        def name
+          "exiting"
+        end
+
+        def description
+          "Exits"
+        end
+
+        def execute
+          raise SystemExit
+        end
+      end
+
+      registry.register_class(exiting_tool)
+
+      expect do
+        registry.execute("exiting", {})
+      end.to raise_error(SystemExit)
+    end
+
+    it "does not wrap NoMemoryError" do
+      out_of_memory_tool = Class.new(Pocketrb::Tools::Base) do
+        def name
+          "out_of_memory"
+        end
+
+        def description
+          "Runs out of memory"
+        end
+
+        def execute
+          raise NoMemoryError
+        end
+      end
+
+      registry.register_class(out_of_memory_tool)
+
+      expect do
+        registry.execute("out_of_memory", {})
+      end.to raise_error(NoMemoryError)
+    end
   end
 
   describe "#available_tools" do

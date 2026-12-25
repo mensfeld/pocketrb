@@ -75,6 +75,7 @@ module Pocketrb
       # @param name [String] Tool name
       # @param arguments [Hash] Tool arguments
       # @return [String] Result
+      # @raise [ToolError] if the tool is unknown, unavailable, or raised a StandardError or ScriptError
       def execute(name, arguments)
         tool = get(name)
         raise ToolError, "Unknown tool: #{name}" unless tool
@@ -92,7 +93,7 @@ module Pocketrb
           Pocketrb.logger.debug("Tool #{name} executed in #{duration}ms")
 
           result
-        rescue StandardError => e
+        rescue StandardError, ScriptError => e
           Pocketrb.logger.error("Tool #{name} failed: #{e.message}")
           raise ToolError, "Tool execution failed: #{e.message}"
         end
