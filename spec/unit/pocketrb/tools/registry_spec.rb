@@ -343,6 +343,28 @@ RSpec.describe Pocketrb::Tools::Registry do
       end.to raise_error(Pocketrb::ToolError, /#execute must be implemented/)
     end
 
+    it "wraps a plain ScriptError in ToolError" do
+      script_error_tool = Class.new(Pocketrb::Tools::Base) do
+        def name
+          "broken_script"
+        end
+
+        def description
+          "Raises a plain ScriptError"
+        end
+
+        def execute
+          raise ScriptError, "invalid bytecode in instruction sequence"
+        end
+      end
+
+      registry.register_class(script_error_tool)
+
+      expect do
+        registry.execute("broken_script", {})
+      end.to raise_error(Pocketrb::ToolError, "Tool execution failed: invalid bytecode in instruction sequence")
+    end
+
     it "does not wrap Interrupt" do
       interrupting_tool = Class.new(Pocketrb::Tools::Base) do
         def name
