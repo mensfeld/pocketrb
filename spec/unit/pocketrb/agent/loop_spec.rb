@@ -7,12 +7,18 @@ RSpec.describe Pocketrb::Agent::Loop do
   let(:image_path) { File.join(workspace, "photo.png").tap { |p| File.binwrite(p, "\x89PNG\r\n\x1a\nfake") } }
   let(:agent) { build_agent }
 
-  def build_agent
+  def build_agent(provider: Pocketrb::Providers::Anthropic.new)
     described_class.new(
       bus: Pocketrb::Bus::MessageBus.new,
-      provider: Pocketrb::Providers::Anthropic.new,
+      provider: provider,
       workspace: workspace,
       enable_compaction: false
+    )
+  end
+
+  def inbound(content, media: [])
+    Pocketrb::Bus::InboundMessage.new(
+      channel: :cli, sender_id: "user", chat_id: "chat", content: content, media: media
     )
   end
 
@@ -37,12 +43,6 @@ RSpec.describe Pocketrb::Agent::Loop do
   end
 
   describe "#process_message" do
-    def inbound(content, media: [])
-      Pocketrb::Bus::InboundMessage.new(
-        channel: :cli, sender_id: "user", chat_id: "chat", content: content, media: media
-      )
-    end
-
     it "sends an image and a non-image attachment to the provider" do
       media = [
         Pocketrb::Bus::Media.new(type: :image, path: image_path, mime_type: "image/png", filename: "photo.png"),
@@ -81,6 +81,218 @@ RSpec.describe Pocketrb::Agent::Loop do
           { "role" => "user", "content" => "Second" }
         ]
       end)
+    end
+  end
+
+  describe "tool execution errors" do
+    let(:provider) { instance_double(Pocketrb::Providers::Base) }
+    let(:requests) { [] }
+    let(:agent) { build_agent(provider: provider) }
+
+    before do
+      allow(provider).to receive(:default_model).and_return("test-model")
+    end
+
+    def script_provider(*responses)
+      allow(provider).to receive(:chat) do |messages:, **|
+        requests << messages.dup
+        responses.shift
+      end
+    end
+
+    def tool_call(id, name, arguments = {})
+      Pocketrb::Providers::ToolCall.new(id: id, name: name, arguments: arguments)
+    end
+
+    def tool_response(*calls)
+      Pocketrb::Providers::LLMResponse.new(content: nil, tool_calls: calls, stop_reason: :tool_use)
+    end
+
+    def text_response(content)
+      Pocketrb::Providers::LLMResponse.new(content: content)
+    end
+
+    def failing_tool(error, message)
+      tool = Class.new(Pocketrb::Tools::Base) do
+        def name
+          "failing"
+        end
+
+        def description
+          "Fails when executed"
+        end
+      end.new
+
+      allow(tool).to receive(:execute).and_raise(error, message)
+      tool
+    end
+
+    def incomplete_tool
+      Class.new(Pocketrb::Tools::Base) do
+        def name
+          "incomplete"
+        end
+
+        def description
+          "Defines no execute"
+        end
+      end.new
+    end
+
+    def order_tool
+      Class.new(Pocketrb::Tools::Base) do
+        def name
+          "order"
+        end
+
+        def description
+          "Returns its n"
+        end
+
+        def parameters
+          { type: "object", properties: { n: { type: "integer" } }, required: ["n"] }
+        end
+
+        def execute(n:)
+          "result-#{n}"
+        end
+      end.new
+    end
+
+    def tool_messages(messages)
+      messages.select { |m| m.role == Pocketrb::Providers::Role::TOOL }
+    end
+
+    it "returns an error result to the model when a tool raises LoadError" do
+      agent.register_tool(failing_tool(LoadError, "cannot load such file -- some_optional_gem_not_installed"))
+      script_provider(
+        tool_response(tool_call("t1", "failing")),
+        text_response("handled")
+      )
+
+      response = agent.process_message(inbound("go"))
+
+      expect(response.content).to eq("handled")
+      tool_msgs = tool_messages(requests.last)
+      expect(tool_msgs.map(&:tool_call_id)).to eq(["t1"])
+      expect(tool_msgs.first.content).to eq(
+        "Tool error: Tool execution failed: cannot load such file -- some_optional_gem_not_installed"
+      )
+    end
+
+    it "returns an error result when a tool does not implement execute" do
+      agent.register_tool(incomplete_tool)
+      script_provider(
+        tool_response(tool_call("t1", "incomplete")),
+        text_response("handled")
+      )
+
+      response = agent.process_message(inbound("go"))
+
+      expect(response.content).to eq("handled")
+      tool_msgs = tool_messages(requests.last)
+      expect(tool_msgs.map(&:tool_call_id)).to eq(["t1"])
+      expect(tool_msgs.first.content).to match(/\ATool error: Tool execution failed: .*#execute must be implemented\z/)
+    end
+
+    it "publishes a failed tool event and returns the session to idle when a tool raises LoadError" do
+      tool_events = []
+      state_events = []
+      agent.bus.subscribe(:tool) { |event| tool_events << event }
+      agent.bus.subscribe(:state) { |event| state_events << event }
+      agent.register_tool(failing_tool(LoadError, "boom"))
+      script_provider(
+        tool_response(tool_call("t1", "failing")),
+        text_response("handled")
+      )
+
+      agent.process_message(inbound("go"))
+
+      expect(tool_events.size).to eq(1)
+      expect(tool_events.first.success?).to be false
+      expect(tool_events.first.error).to eq("Tool execution failed: boom")
+      expect(tool_events.first.result).to be_nil
+      expect(state_events.map { |e| [e.from_state, e.to_state] }).to eq([%i[idle processing], %i[processing idle]])
+    end
+
+    it "gives every tool call its own result when the middle call of three fails" do
+      agent.register_tool(order_tool)
+      agent.register_tool(failing_tool(LoadError, "middle failed"))
+      script_provider(
+        tool_response(
+          tool_call("t1", "order", { "n" => 1 }),
+          tool_call("t2", "failing"),
+          tool_call("t3", "order", { "n" => 3 })
+        ),
+        text_response("handled")
+      )
+
+      agent.process_message(inbound("go"))
+
+      tool_msgs = tool_messages(requests.last)
+      expect(tool_msgs.map(&:tool_call_id)).to eq(%w[t1 t2 t3])
+      expect(tool_msgs.map(&:content)).to eq(
+        ["result-1", "Tool error: Tool execution failed: middle failed", "result-3"]
+      )
+    end
+
+    it "keeps the session history paired for the next turn after a tool failure" do
+      agent.register_tool(failing_tool(LoadError, "boom"))
+      script_provider(
+        tool_response(tool_call("t1", "failing")),
+        text_response("first reply"),
+        text_response("second reply")
+      )
+
+      agent.process_message(inbound("go"))
+      response = agent.process_message(inbound("next"))
+
+      expect(response.content).to eq("second reply")
+      history = requests.last.reject { |m| m.role == Pocketrb::Providers::Role::SYSTEM }
+      expect(history.map(&:role)).to eq(%w[user assistant tool assistant user])
+      expect(history[1].tool_calls.map(&:id)).to eq(["t1"])
+      expect(history[2].tool_call_id).to eq("t1")
+      expect(history[2].content).to eq("Tool error: Tool execution failed: boom")
+    end
+
+    it "lets Interrupt through" do
+      agent.register_tool(failing_tool(Interrupt, "user interrupt"))
+      script_provider(tool_response(tool_call("t1", "failing")))
+
+      expect { agent.process_message(inbound("go")) }.to raise_error(Interrupt)
+    end
+
+    it "lets SystemExit through" do
+      agent.register_tool(failing_tool(SystemExit, "exit"))
+      script_provider(tool_response(tool_call("t1", "failing")))
+
+      expect { agent.process_message(inbound("go")) }.to raise_error(SystemExit)
+    end
+
+    describe "#run" do
+      it "handles the next inbound message after a tool failure" do
+        agent.register_tool(failing_tool(LoadError, "cannot load such file -- some_optional_gem_not_installed"))
+        script_provider(
+          tool_response(tool_call("t1", "failing")),
+          text_response("first"),
+          text_response("second")
+        )
+        agent.bus.publish_inbound(inbound("one"))
+        agent.bus.publish_inbound(inbound("two"))
+
+        contents = []
+        Sync do
+          task = agent.run
+          begin
+            contents << agent.bus.consume_outbound.content
+            contents << agent.bus.consume_outbound.content
+          ensure
+            task.stop
+          end
+        end
+
+        expect(contents).to eq(%w[first second])
+      end
     end
   end
 end
