@@ -216,6 +216,19 @@ RSpec.describe Pocketrb::Providers do
         expect(tool_call.arguments).to eq({})
         expect(tool_call.arguments_error).to eq("arguments must be a JSON object")
       end
+
+      it "keeps the recorded error when the call is rebuilt with with" do
+        tool_call = described_class::ToolCall.new(
+          id: "call_123",
+          name: "read_file",
+          arguments: "invalid json"
+        )
+
+        rebuilt = tool_call.with(id: "call_456")
+
+        expect(rebuilt.id).to eq("call_456")
+        expect(rebuilt.arguments_error).to eq("invalid JSON arguments")
+      end
     end
   end
 

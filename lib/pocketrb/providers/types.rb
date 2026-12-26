@@ -51,7 +51,8 @@ module Pocketrb
       # Initialize tool call
       # @param id [String] Unique identifier for this tool call
       # @param name [String] Name of the tool to execute
-      # @param arguments [Hash, String] Arguments to pass to the tool (JSON string or hash)
+      # @param arguments [Hash, String, nil] Arguments to pass to the tool (JSON string, hash,
+      #   or nil when the provider sent none)
       # @param arguments_error [String, nil] Problem to report to the model instead of running
       #   the tool; derived from +arguments+: empty arguments stay empty, invalid JSON or a JSON
       #   value that is not an object records the problem
