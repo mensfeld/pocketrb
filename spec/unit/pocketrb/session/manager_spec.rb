@@ -149,14 +149,14 @@ RSpec.describe Pocketrb::Session::Manager do
     end
 
     it "returns unique keys from both memory and disk" do
-      session = Pocketrb::Session::Session.new(key: "disk_only")
-      described_class.new(storage_dir: storage_dir).save(session)
       manager.get_or_create("memory_only")
+      manager.get_or_create("in_both")
+      described_class.new(storage_dir: storage_dir).save(Pocketrb::Session::Session.new(key: "in_both"))
+      described_class.new(storage_dir: storage_dir).save(Pocketrb::Session::Session.new(key: "disk_only"))
 
       keys = manager.list_keys
 
-      expect(keys).to include("memory_only", "disk_only")
-      expect(keys.length).to eq(2)
+      expect(keys).to contain_exactly("memory_only", "in_both", "disk_only")
     end
   end
 
