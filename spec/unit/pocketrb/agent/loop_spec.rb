@@ -159,6 +159,22 @@ RSpec.describe Pocketrb::Agent::Loop do
       end.new
     end
 
+    def noop_tool
+      Class.new(Pocketrb::Tools::Base) do
+        def name
+          "noop"
+        end
+
+        def description
+          "Takes no arguments"
+        end
+
+        def execute
+          "done"
+        end
+      end.new
+    end
+
     def tool_messages(messages)
       messages.select { |m| m.role == Pocketrb::Providers::Role::TOOL }
     end
@@ -253,6 +269,90 @@ RSpec.describe Pocketrb::Agent::Loop do
       expect(history[1].tool_calls.map(&:id)).to eq(["t1"])
       expect(history[2].tool_call_id).to eq("t1")
       expect(history[2].content).to eq("Tool error: Tool execution failed: boom")
+    end
+
+    it "returns an error result and skips the tool when arguments are invalid JSON" do
+      agent.register_tool(order_tool)
+      script_provider(
+        tool_response(tool_call("t1", "order", "{n: 1}")),
+        text_response("handled")
+      )
+
+      response = agent.process_message(inbound("go"))
+
+      expect(response.content).to eq("handled")
+      tool_msgs = tool_messages(requests.last)
+      expect(tool_msgs.map(&:tool_call_id)).to eq(["t1"])
+      expect(tool_msgs.first.content).to eq("Tool error: invalid JSON arguments")
+    end
+
+    it "returns an error result and skips the tool when arguments parse to a non-object" do
+      agent.register_tool(order_tool)
+      script_provider(
+        tool_response(tool_call("t1", "order", "null")),
+        text_response("handled")
+      )
+
+      response = agent.process_message(inbound("go"))
+
+      expect(response.content).to eq("handled")
+      tool_msgs = tool_messages(requests.last)
+      expect(tool_msgs.map(&:tool_call_id)).to eq(["t1"])
+      expect(tool_msgs.first.content).to eq("Tool error: arguments must be a JSON object")
+    end
+
+    it "runs the valid calls when other calls of the same response have invalid arguments" do
+      agent.register_tool(order_tool)
+      script_provider(
+        tool_response(
+          tool_call("t1", "order", { "n" => 1 }),
+          tool_call("t2", "order", "{n: 2}"),
+          tool_call("t3", "order", "[1, 2]")
+        ),
+        text_response("handled")
+      )
+
+      response = agent.process_message(inbound("go"))
+
+      expect(response.content).to eq("handled")
+      tool_msgs = tool_messages(requests.last)
+      expect(tool_msgs.map(&:tool_call_id)).to eq(%w[t1 t2 t3])
+      expect(tool_msgs.map(&:content)).to eq(
+        ["result-1", "Tool error: invalid JSON arguments", "Tool error: arguments must be a JSON object"]
+      )
+    end
+
+    it "keeps the session history paired for the next turn after invalid arguments" do
+      agent.register_tool(order_tool)
+      script_provider(
+        tool_response(tool_call("t1", "order", "null")),
+        text_response("first reply"),
+        text_response("second reply")
+      )
+
+      agent.process_message(inbound("go"))
+      response = agent.process_message(inbound("next"))
+
+      expect(response.content).to eq("second reply")
+      history = requests.last.reject { |m| m.role == Pocketrb::Providers::Role::SYSTEM }
+      expect(history.map(&:role)).to eq(%w[user assistant tool assistant user])
+      expect(history[1].tool_calls.first.arguments).to eq({})
+      expect(history[2].tool_call_id).to eq("t1")
+      expect(history[2].content).to eq("Tool error: arguments must be a JSON object")
+    end
+
+    it "runs a tool called with empty string or nil arguments" do
+      agent.register_tool(noop_tool)
+      script_provider(
+        tool_response(tool_call("t1", "noop", ""), tool_call("t2", "noop", nil)),
+        text_response("handled")
+      )
+
+      response = agent.process_message(inbound("go"))
+
+      expect(response.content).to eq("handled")
+      tool_msgs = tool_messages(requests.last)
+      expect(tool_msgs.map(&:content)).to eq(%w[done done])
     end
 
     it "lets Interrupt through" do

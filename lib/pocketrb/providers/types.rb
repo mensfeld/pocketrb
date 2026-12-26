@@ -43,19 +43,41 @@ module Pocketrb
 
     # Tool call from the model
     ToolCall = Data.define(
-      :id,           # String - unique identifier for this tool call
-      :name,         # String - name of the tool to execute
-      :arguments     # Hash - arguments to pass to the tool
+      :id,               # String - unique identifier for this tool call
+      :name,             # String - name of the tool to execute
+      :arguments,        # Hash - arguments to pass to the tool
+      :arguments_error   # String|nil - why the arguments must not run the tool, nil when usable
     ) do
       # Initialize tool call
       # @param id [String] Unique identifier for this tool call
       # @param name [String] Name of the tool to execute
       # @param arguments [Hash, String] Arguments to pass to the tool (JSON string or hash)
-      def initialize(id:, name:, arguments:)
-        args = arguments.is_a?(String) ? JSON.parse(arguments, allow_duplicate_key: true) : arguments
-        super(id: id, name: name, arguments: args)
-      rescue JSON::ParserError
-        super(id: id, name: name, arguments: {})
+      # @param arguments_error [String, nil] Problem to report to the model instead of running
+      #   the tool; derived from +arguments+: empty arguments stay empty, invalid JSON or a JSON
+      #   value that is not an object records the problem
+      def initialize(id:, name:, arguments:, arguments_error: nil)
+        args = arguments
+        if args.nil? || args == ""
+          args = {}
+        elsif args.is_a?(String)
+          begin
+            parsed = JSON.parse(args, allow_duplicate_key: true)
+            if parsed.is_a?(Hash)
+              args = parsed
+            else
+              args = {}
+              arguments_error ||= "arguments must be a JSON object"
+            end
+          rescue JSON::ParserError
+            args = {}
+            arguments_error ||= "invalid JSON arguments"
+          end
+        elsif !args.is_a?(Hash)
+          args = {}
+          arguments_error ||= "arguments must be a JSON object"
+        end
+
+        super(id: id, name: name, arguments: args, arguments_error: arguments_error)
       end
     end
 
