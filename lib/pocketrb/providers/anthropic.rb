@@ -120,6 +120,17 @@ module Pocketrb
         raise ConfigurationError, "ANTHROPIC_API_KEY is required for #{self.class.name}"
       end
 
+      # Format messages for the API, dropping assistant turns with empty content: the API
+      # rejects them in every position except a prefill, and stored sessions may hold them
+      # @param messages [Array<Message>] conversation history to convert for the provider API
+      # @return [Array<Hash>] provider-formatted messages
+      def format_messages(messages)
+        messages.filter_map do |message|
+          formatted = format_message(message)
+          formatted unless message.role == Role::ASSISTANT && formatted[:content].empty?
+        end
+      end
+
       private
 
       # Build Faraday HTTP client with API key authentication headers

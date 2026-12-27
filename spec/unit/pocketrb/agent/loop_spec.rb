@@ -5,7 +5,9 @@ require "spec_helper"
 RSpec.describe Pocketrb::Agent::Loop do
   let(:workspace) { Dir.mktmpdir("pocketrb-loop") }
   let(:image_path) { File.join(workspace, "photo.png").tap { |p| File.binwrite(p, "\x89PNG\r\n\x1a\nfake") } }
-  let(:agent) { build_agent }
+  let(:provider) { Pocketrb::Providers::Anthropic.new }
+  let(:requests) { [] }
+  let(:agent) { build_agent(provider: provider) }
 
   def build_agent(provider: Pocketrb::Providers::Anthropic.new)
     described_class.new(
@@ -20,6 +22,53 @@ RSpec.describe Pocketrb::Agent::Loop do
     Pocketrb::Bus::InboundMessage.new(
       channel: :cli, sender_id: "user", chat_id: "chat", content: content, media: media
     )
+  end
+
+  def script_provider(*responses)
+    allow(provider).to receive(:chat) do |messages:, **|
+      requests << messages.dup
+      responses.shift
+    end
+  end
+
+  def tool_call(id, name, arguments = {})
+    Pocketrb::Providers::ToolCall.new(id: id, name: name, arguments: arguments)
+  end
+
+  def tool_response(*calls)
+    Pocketrb::Providers::LLMResponse.new(content: nil, tool_calls: calls, stop_reason: :tool_use)
+  end
+
+  def text_response(content)
+    Pocketrb::Providers::LLMResponse.new(content: content)
+  end
+
+  def empty_response
+    Pocketrb::Providers::LLMResponse.new(content: nil, stop_reason: :end_turn)
+  end
+
+  def tool_messages(messages)
+    messages.select { |m| m.role == Pocketrb::Providers::Role::TOOL }
+  end
+
+  def order_tool
+    Class.new(Pocketrb::Tools::Base) do
+      def name
+        "order"
+      end
+
+      def description
+        "Returns its n"
+      end
+
+      def parameters
+        { type: "object", properties: { n: { type: "integer" } }, required: ["n"] }
+      end
+
+      def execute(n:)
+        "result-#{n}"
+      end
+    end.new
   end
 
   before do
@@ -86,30 +135,9 @@ RSpec.describe Pocketrb::Agent::Loop do
 
   describe "tool execution errors" do
     let(:provider) { instance_double(Pocketrb::Providers::Base) }
-    let(:requests) { [] }
-    let(:agent) { build_agent(provider: provider) }
 
     before do
       allow(provider).to receive(:default_model).and_return("test-model")
-    end
-
-    def script_provider(*responses)
-      allow(provider).to receive(:chat) do |messages:, **|
-        requests << messages.dup
-        responses.shift
-      end
-    end
-
-    def tool_call(id, name, arguments = {})
-      Pocketrb::Providers::ToolCall.new(id: id, name: name, arguments: arguments)
-    end
-
-    def tool_response(*calls)
-      Pocketrb::Providers::LLMResponse.new(content: nil, tool_calls: calls, stop_reason: :tool_use)
-    end
-
-    def text_response(content)
-      Pocketrb::Providers::LLMResponse.new(content: content)
     end
 
     def failing_tool(error, message)
@@ -137,30 +165,6 @@ RSpec.describe Pocketrb::Agent::Loop do
           "Defines no execute"
         end
       end.new
-    end
-
-    def order_tool
-      Class.new(Pocketrb::Tools::Base) do
-        def name
-          "order"
-        end
-
-        def description
-          "Returns its n"
-        end
-
-        def parameters
-          { type: "object", properties: { n: { type: "integer" } }, required: ["n"] }
-        end
-
-        def execute(n:)
-          "result-#{n}"
-        end
-      end.new
-    end
-
-    def tool_messages(messages)
-      messages.select { |m| m.role == Pocketrb::Providers::Role::TOOL }
     end
 
     it "returns an error result to the model when a tool raises LoadError" do
@@ -293,6 +297,86 @@ RSpec.describe Pocketrb::Agent::Loop do
 
         expect(contents).to eq(%w[first second])
       end
+    end
+  end
+
+  describe "empty final answer" do
+    let(:provider) { instance_double(Pocketrb::Providers::Base) }
+
+    before do
+      allow(provider).to receive(:default_model).and_return("test-model")
+    end
+
+    def history_roles(request)
+      request.reject { |m| m.role == Pocketrb::Providers::Role::SYSTEM }.map(&:role)
+    end
+
+    it "does not store an empty final answer after a tool call" do
+      agent.register_tool(order_tool)
+      script_provider(
+        tool_response(tool_call("t1", "order", { "n" => 1 })),
+        empty_response,
+        text_response("second")
+      )
+
+      response = agent.process_message(inbound("go"))
+      expect(response.content).to eq("")
+
+      agent.process_message(inbound("next"))
+
+      expect(history_roles(requests.last)).to eq(%w[user assistant tool user])
+      expect(tool_messages(requests.last).map(&:content)).to eq(["result-1"])
+    end
+
+    it "does not store an empty final answer that follows a user turn directly" do
+      script_provider(empty_response, text_response("second"))
+
+      response = agent.process_message(inbound("go"))
+      expect(response.content).to eq("")
+
+      agent.process_message(inbound("next"))
+
+      expect(history_roles(requests.last)).to eq(%w[user user])
+    end
+
+    it "does not store a final answer whose content is an empty string" do
+      script_provider(text_response(""), text_response("second"))
+
+      agent.process_message(inbound("go"))
+      agent.process_message(inbound("next"))
+
+      expect(history_roles(requests.last)).to eq(%w[user user])
+    end
+
+    it "stores a final answer whose content is whitespace" do
+      script_provider(text_response("  "), text_response("second"))
+
+      response = agent.process_message(inbound("go"))
+      expect(response.content).to eq("  ")
+
+      agent.process_message(inbound("next"))
+
+      expect(history_roles(requests.last)).to eq(%w[user assistant user])
+    end
+
+    it "replies with an empty message and returns the session to idle" do
+      states = []
+      agent.bus.subscribe(:state) { |event| states << [event.from_state, event.to_state] }
+      script_provider(empty_response)
+
+      response = agent.process_message(inbound("go"))
+
+      expect(response.content).to eq("")
+      expect(states).to eq([%i[idle processing], %i[processing idle]])
+    end
+
+    it "keeps the stored session free of the empty turn after a reload" do
+      script_provider(empty_response, text_response("second"))
+      agent.process_message(inbound("go"))
+
+      build_agent(provider: provider).process_message(inbound("next"))
+
+      expect(history_roles(requests.last)).to eq(%w[user user])
     end
   end
 end
