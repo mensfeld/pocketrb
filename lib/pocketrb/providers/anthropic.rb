@@ -283,13 +283,14 @@ module Pocketrb
         content.to_s
       end
 
-      # Format assistant message content including tool use blocks
+      # Format assistant message content including tool use blocks. Blank text is left out:
+      # the API rejects text blocks without non-whitespace text
       # @param message [Message] assistant message with optional tool calls
       # @return [String, Array<Hash>] formatted content blocks
       def format_assistant_content(message)
         blocks = []
 
-        blocks << { type: "text", text: message.content } if message.content && !message.content.empty?
+        blocks << { type: "text", text: message.content } if assistant_text?(message.content)
 
         message.tool_calls&.each do |tc|
           blocks << {
@@ -301,6 +302,16 @@ module Pocketrb
         end
 
         blocks.empty? ? "" : blocks
+      end
+
+      # Whether assistant content carries text the API accepts: non-empty and not whitespace only
+      # @param content [String, Array, nil] raw assistant message content
+      # @return [Boolean]
+      def assistant_text?(content)
+        return false if content.nil?
+        return !content.strip.empty? if content.is_a?(String)
+
+        !content.empty?
       end
 
       # Convert tool definitions to Anthropic format

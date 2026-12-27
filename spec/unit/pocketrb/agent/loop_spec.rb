@@ -348,15 +348,15 @@ RSpec.describe Pocketrb::Agent::Loop do
       expect(history_roles(requests.last)).to eq(%w[user user])
     end
 
-    it "stores a final answer whose content is whitespace" do
-      script_provider(text_response("  "), text_response("second"))
+    it "does not store a final answer whose content is whitespace" do
+      script_provider(text_response("\n\n"), text_response("second"))
 
       response = agent.process_message(inbound("go"))
-      expect(response.content).to eq("  ")
+      expect(response.content).to eq("\n\n")
 
       agent.process_message(inbound("next"))
 
-      expect(history_roles(requests.last)).to eq(%w[user assistant user])
+      expect(history_roles(requests.last)).to eq(%w[user user])
     end
 
     it "replies with an empty message and returns the session to idle" do

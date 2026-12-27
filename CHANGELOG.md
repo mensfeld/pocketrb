@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix: The `openrouter` and `openai_compatible` providers send user attachments as chat completions content parts instead of raw `media` blocks, which the API rejected: JPEG, PNG, GIF and WebP images as `image_url`, PDFs as `file`, and audio as `input_audio`. Other attachments, audio with no known format, and files that cannot be read are sent as an `[attachment: <name>]` text part
 - Fix: Earlier audio, video and file attachments in the conversation history are labeled by their type (`[Previous audio: voice.ogg]`, `[Previous file: doc.pdf]`) instead of all as `[Previous image: ...]`
 - Fix: A tool that raises a `LoadError` (for example a missing optional gem), `NotImplementedError` or another `ScriptError` returns an error to the model instead of stopping the agent loop and leaving the conversation unusable. `Tools::Registry#execute` raises `Pocketrb::ToolError` for these
-- Fix: A final answer with no text is no longer stored in the session, and the `anthropic` provider drops assistant turns with empty content from its requests. The Anthropic API rejects a non-final assistant turn with empty content, so every later request in a session that ended a turn without text failed, including sessions saved earlier
+- Fix: A final answer with no text (empty or whitespace-only) is no longer stored in the session, and the `anthropic` provider omits blank assistant text from its requests, dropping the turn when nothing else is left. The Anthropic API rejects a non-final assistant turn whose text is empty or whitespace, so every later request in a session that ended a turn without text failed, including sessions saved earlier
 
 ## [0.3.0] - 2026-11-10
 

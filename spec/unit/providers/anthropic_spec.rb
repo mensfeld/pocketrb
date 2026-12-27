@@ -294,10 +294,10 @@ RSpec.describe Pocketrb::Providers::Anthropic do
       end)
     end
 
-    it "keeps an assistant turn whose text is whitespace" do
+    it "drops an assistant turn whose text is whitespace" do
       messages = [
         Pocketrb::Providers::Message.user("go"),
-        Pocketrb::Providers::Message.assistant("  "),
+        Pocketrb::Providers::Message.assistant("\n\n"),
         Pocketrb::Providers::Message.user("next")
       ]
 
@@ -306,8 +306,47 @@ RSpec.describe Pocketrb::Providers::Anthropic do
       expect(WebMock).to(have_requested(:post, url).with do |req|
         JSON.parse(req.body)["messages"] == [
           { "role" => "user", "content" => "go" },
-          { "role" => "assistant", "content" => [{ "type" => "text", "text" => "  " }] },
           { "role" => "user", "content" => "next" }
+        ]
+      end)
+    end
+
+    it "omits a whitespace text block and keeps the tool call" do
+      call = Pocketrb::Providers::ToolCall.new(id: "t1", name: "order", arguments: {})
+      messages = [
+        Pocketrb::Providers::Message.user("go"),
+        Pocketrb::Providers::Message.assistant("\n\n", tool_calls: [call]),
+        Pocketrb::Providers::Message.tool_result(tool_call_id: "t1", name: "order", content: "result-1"),
+        Pocketrb::Providers::Message.user("next")
+      ]
+
+      provider.chat(messages: messages)
+
+      expect(WebMock).to(have_requested(:post, url).with do |req|
+        JSON.parse(req.body)["messages"] == [
+          { "role" => "user", "content" => "go" },
+          { "role" => "assistant",
+            "content" => [{ "type" => "tool_use", "id" => "t1", "name" => "order", "input" => {} }] },
+          { "role" => "user",
+            "content" => [{ "type" => "tool_result", "tool_use_id" => "t1", "content" => "result-1" }] },
+          { "role" => "user", "content" => "next" }
+        ]
+      end)
+    end
+
+    it "keeps a user turn with empty content" do
+      messages = [
+        Pocketrb::Providers::Message.user("go"),
+        Pocketrb::Providers::Message.assistant(nil),
+        Pocketrb::Providers::Message.user("")
+      ]
+
+      provider.chat(messages: messages)
+
+      expect(WebMock).to(have_requested(:post, url).with do |req|
+        JSON.parse(req.body)["messages"] == [
+          { "role" => "user", "content" => "go" },
+          { "role" => "user", "content" => "" }
         ]
       end)
     end
