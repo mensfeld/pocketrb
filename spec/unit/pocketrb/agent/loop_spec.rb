@@ -359,6 +359,20 @@ RSpec.describe Pocketrb::Agent::Loop do
       expect(history_roles(requests.last)).to eq(%w[user user])
     end
 
+    it "returns and stores a final answer with invalid UTF-8 bytes" do
+      broken = "price 5 \xE2\x82"
+      script_provider(text_response(broken), text_response("second"))
+
+      response = agent.process_message(inbound("go"))
+      expect(response.content.bytes).to eq(broken.bytes)
+
+      agent.process_message(inbound("next"))
+
+      expect(history_roles(requests.last)).to eq(%w[user assistant user])
+      assistant_turn = requests.last.find { |m| m.role == Pocketrb::Providers::Role::ASSISTANT }
+      expect(assistant_turn.content.bytes).to eq(broken.bytes)
+    end
+
     it "replies with an empty message and returns the session to idle" do
       states = []
       agent.bus.subscribe(:state) { |event| states << [event.from_state, event.to_state] }
