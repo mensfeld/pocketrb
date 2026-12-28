@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Enhancement: Add `trustedrouter` provider for the [TrustedRouter](https://trustedrouter.com/?utm_source=pocketrb) gateway, configured with `trustedrouter_api_key` or `TRUSTEDROUTER_API_KEY`
+
 ### Removed
 
 - Maintenance: Remove the `ANTHROPIC_OAUTH_TOKEN` (`anthropic_oauth_token`) authentication from the `anthropic` provider and the `claude_max_proxy` provider. Anthropic's terms do not permit third-party apps to route requests through Claude subscription (Free, Pro, Max) credentials. The `anthropic` provider now requires `ANTHROPIC_API_KEY`; for subscription use, use the `claude_cli` provider, which runs the official `claude` binary
