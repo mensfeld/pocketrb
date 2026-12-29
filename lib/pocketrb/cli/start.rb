@@ -6,7 +6,7 @@ module Pocketrb
     class Start < Base
       desc "start", "Start the agent in continuous mode"
       option :model, type: :string, aliases: "-m", desc: "Model to use"
-      option :provider, type: :string, aliases: "-p", desc: "LLM provider (anthropic, openrouter, trustedrouter, openai_compatible, ruby_llm, claude_cli)"
+      option :provider, type: :string, aliases: "-p", desc: "LLM provider (anthropic, openrouter, trustedrouter, martllm, openai_compatible, ruby_llm, claude_cli)"
       option :channel, type: :string, aliases: "-c", default: "cli", desc: "Channel to connect to"
 
       # Starts the agent in continuous mode with CLI channel

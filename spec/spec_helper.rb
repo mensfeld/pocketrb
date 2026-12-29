@@ -53,6 +53,7 @@ VCR.configure do |config|
   config.filter_sensitive_data("<ANTHROPIC_API_KEY>") { ENV.fetch("ANTHROPIC_API_KEY", nil) }
   config.filter_sensitive_data("<OPENROUTER_API_KEY>") { ENV.fetch("OPENROUTER_API_KEY", nil) }
   config.filter_sensitive_data("<TRUSTEDROUTER_API_KEY>") { ENV.fetch("TRUSTEDROUTER_API_KEY", nil) }
+  config.filter_sensitive_data("<MARTLLM_API_KEY>") { ENV.fetch("MARTLLM_API_KEY", nil) }
   config.filter_sensitive_data("<BRAVE_API_KEY>") { ENV.fetch("BRAVE_API_KEY", nil) }
 end
 

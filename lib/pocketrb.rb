@@ -57,6 +57,7 @@ loader.inflector.inflect(
   "mcp" => "MCP",
   "openrouter" => "OpenRouter",
   "trustedrouter" => "TrustedRouter",
+  "martllm" => "MartLLM",
   "openai_compatible" => "OpenAICompatible",
   "ruby_llm_provider" => "RubyLLMProvider",
   "claude_cli" => "ClaudeCLI",

@@ -9,14 +9,15 @@ RSpec.describe Pocketrb::Providers::Registry do
         :anthropic,
         :openrouter,
         :trustedrouter,
+        :martllm,
         :openai_compatible,
         :ruby_llm,
         :claude_cli
       )
     end
 
-    it "starts with 6 default providers" do
-      expect(registry.available.length).to eq(6)
+    it "starts with 7 default providers" do
+      expect(registry.available.length).to eq(7)
     end
   end
 
