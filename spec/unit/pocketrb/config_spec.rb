@@ -118,6 +118,11 @@ RSpec.describe Pocketrb::Config do
       expect(provider_config[:anthropic_api_key]).to eq("test-key")
     end
 
+    it "includes the TrustedRouter API key from config" do
+      config[:trustedrouter_api_key] = "test-key"
+      expect(config.provider_config[:trustedrouter_api_key]).to eq("test-key")
+    end
+
     it "includes OpenAI-compatible settings from config" do
       config[:openai_compatible_base_url] = "http://localhost:8000/v1"
       config[:openai_compatible_api_key] = "local-key"
