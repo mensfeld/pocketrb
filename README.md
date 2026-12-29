@@ -314,7 +314,7 @@ pocketrb chat --provider openrouter --model anthropic/claude-sonnet-5.5
 
 ### TrustedRouter
 
-[TrustedRouter](https://trustedrouter.com/?utm_source=pocketrb) is an encrypted alternative to OpenRouter. Create a key in its [console](https://trustedrouter.com/console/api-keys?utm_source=pocketrb) and use any model ID from its [public list](https://api.trustedrouter.com/v1/models):
+[TrustedRouter](https://trustedrouter.com/) is a multi-model gateway with an OpenAI-compatible API. Create a key in its [console](https://trustedrouter.com/console/api-keys) and use any model ID from its [public list](https://api.trustedrouter.com/v1/models):
 
 ```bash
 export TRUSTEDROUTER_API_KEY=your-key

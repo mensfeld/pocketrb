@@ -88,14 +88,22 @@ RSpec.describe Pocketrb::Providers::TrustedRouter do
   end
 
   describe "#chat" do
-    it "sends the request to TrustedRouter with its own key and the app name" do
+    it "sends the request to TrustedRouter with its own key" do
       provider = described_class.new(trustedrouter_api_key: "test-key", openrouter_api_key: "other-key")
       response = provider.chat(messages: messages)
 
       expect(response.content).to eq("Hi there!")
       expect(response.usage.input_tokens).to eq(10)
       expect(WebMock).to have_requested(:post, endpoint)
-        .with(headers: { "Authorization" => "Bearer test-key", "X-Title" => "Pocketrb" })
+        .with(headers: { "Authorization" => "Bearer test-key" })
+    end
+
+    it "does not send app attribution headers" do
+      provider = described_class.new(trustedrouter_api_key: "test-key", app_name: "MyApp", site_url: "https://example.com")
+      provider.chat(messages: messages)
+
+      expect(WebMock).to(have_requested(:post, endpoint)
+        .with { |req| !req.headers.key?("Http-Referer") && !req.headers.key?("X-Title") })
     end
 
     it "uses custom model when specified" do

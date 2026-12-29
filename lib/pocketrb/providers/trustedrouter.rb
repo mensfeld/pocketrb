@@ -43,13 +43,12 @@ module Pocketrb
         "TrustedRouter"
       end
 
-      # Build Faraday HTTP client with the TrustedRouter key and app name
+      # Build Faraday HTTP client with the TrustedRouter key and no app attribution headers
       # @return [Faraday::Connection]
       def client
         @client ||= Faraday.new(url: API_URL) do |f|
           f.headers["Content-Type"] = "application/json"
           f.headers["Authorization"] = "Bearer #{api_key(:trustedrouter_api_key)}"
-          f.headers["X-Title"] = @config[:app_name] || "Pocketrb"
           f.adapter Faraday.default_adapter
         end
       end
