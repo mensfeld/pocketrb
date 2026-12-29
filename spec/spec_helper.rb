@@ -16,6 +16,9 @@ Warning.process do |warning|
   next if warning.include?("vendor/")
   next if warning.include?("bundle/")
   next if warning.include?(".bundle/")
+  # io-event's native code uses IO::Buffer for IO under the fiber scheduler and Ruby
+  # attributes the experimental warning to the repo line that ran the IO, not to the gem.
+  next if warning.include?("IO::Buffer is experimental")
 
   raise "Warning in your code: #{warning}"
 end

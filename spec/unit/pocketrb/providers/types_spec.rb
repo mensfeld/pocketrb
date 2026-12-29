@@ -125,6 +125,7 @@ RSpec.describe Pocketrb::Providers do
         expect(tool_call.id).to eq("call_123")
         expect(tool_call.name).to eq("read_file")
         expect(tool_call.arguments).to eq({ path: "test.txt" })
+        expect(tool_call.arguments_error).to be_nil
       end
 
       it "parses JSON string arguments" do
@@ -135,6 +136,7 @@ RSpec.describe Pocketrb::Providers do
         )
 
         expect(tool_call.arguments).to eq({ "path" => "test.txt" })
+        expect(tool_call.arguments_error).to be_nil
       end
 
       it "keeps the last value of a duplicate key" do
@@ -147,7 +149,29 @@ RSpec.describe Pocketrb::Providers do
         expect(tool_call.arguments).to eq({ "path" => "b" })
       end
 
-      it "handles invalid JSON by using empty hash" do
+      it "uses empty arguments without an error for an empty string" do
+        tool_call = described_class::ToolCall.new(
+          id: "call_123",
+          name: "read_file",
+          arguments: ""
+        )
+
+        expect(tool_call.arguments).to eq({})
+        expect(tool_call.arguments_error).to be_nil
+      end
+
+      it "uses empty arguments without an error for nil arguments" do
+        tool_call = described_class::ToolCall.new(
+          id: "call_123",
+          name: "read_file",
+          arguments: nil
+        )
+
+        expect(tool_call.arguments).to eq({})
+        expect(tool_call.arguments_error).to be_nil
+      end
+
+      it "records an error for invalid JSON and uses empty arguments" do
         tool_call = described_class::ToolCall.new(
           id: "call_123",
           name: "read_file",
@@ -155,6 +179,55 @@ RSpec.describe Pocketrb::Providers do
         )
 
         expect(tool_call.arguments).to eq({})
+        expect(tool_call.arguments_error).to eq("invalid JSON arguments")
+      end
+
+      it "records an error for a whitespace-only string" do
+        tool_call = described_class::ToolCall.new(
+          id: "call_123",
+          name: "read_file",
+          arguments: "  "
+        )
+
+        expect(tool_call.arguments).to eq({})
+        expect(tool_call.arguments_error).to eq("invalid JSON arguments")
+      end
+
+      ["null", "[1, 2]", "\"text\"", "42", "true"].each do |raw|
+        it "records an error when arguments parse to #{raw}" do
+          tool_call = described_class::ToolCall.new(
+            id: "call_123",
+            name: "read_file",
+            arguments: raw
+          )
+
+          expect(tool_call.arguments).to eq({})
+          expect(tool_call.arguments_error).to eq("arguments must be a JSON object")
+        end
+      end
+
+      it "records an error for arguments that are neither a Hash nor a JSON string" do
+        tool_call = described_class::ToolCall.new(
+          id: "call_123",
+          name: "read_file",
+          arguments: [1, 2]
+        )
+
+        expect(tool_call.arguments).to eq({})
+        expect(tool_call.arguments_error).to eq("arguments must be a JSON object")
+      end
+
+      it "keeps the recorded error when the call is rebuilt with with" do
+        tool_call = described_class::ToolCall.new(
+          id: "call_123",
+          name: "read_file",
+          arguments: "invalid json"
+        )
+
+        rebuilt = tool_call.with(id: "call_456")
+
+        expect(rebuilt.id).to eq("call_456")
+        expect(rebuilt.arguments_error).to eq("invalid JSON arguments")
       end
     end
   end

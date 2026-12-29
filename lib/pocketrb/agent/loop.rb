@@ -222,6 +222,8 @@ module Pocketrb
           start_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
           begin
+            raise ToolError, tool_call.arguments_error if tool_call.arguments_error
+
             result = @tools.execute(tool_call.name, tool_call.arguments)
             duration_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - start_time) * 1000).to_i
 
