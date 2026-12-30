@@ -84,6 +84,7 @@ body:
       options:
         - Anthropic API
         - OpenRouter
+        - TrustedRouter
         - RubyLLM
         - ClaudeCLI
         - Other

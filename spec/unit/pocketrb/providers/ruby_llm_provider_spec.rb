@@ -276,6 +276,44 @@ RSpec.describe Pocketrb::Providers::RubyLLMProvider do
         end)
       end
     end
+
+    context "with unparseable tool call arguments" do
+      def stub_function_call(arguments)
+        stub_request(:post, "https://api.openai.com/v1/responses").to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: {
+            "id" => "resp_1",
+            "object" => "response",
+            "status" => "completed",
+            "model" => "gpt-4o",
+            "output" => [
+              { "type" => "function_call", "id" => "fc_1", "call_id" => "call_1",
+                "name" => "read_file", "arguments" => arguments }
+            ],
+            "usage" => { "input_tokens" => 1, "output_tokens" => 1 }
+          }.to_json
+        )
+      end
+
+      it "records invalid JSON text from the model as the parse problem" do
+        stub_function_call("{\"path\": \"a")
+
+        response = described_class.new(openai_api_key: "test-key").chat(messages: messages, model: "gpt-4o")
+
+        expect(response.tool_calls.first.arguments).to eq({})
+        expect(response.tool_calls.first.arguments_error).to eq("invalid JSON arguments")
+      end
+
+      it "records non-object JSON text from the model as the parse problem" do
+        stub_function_call("[1, 2]")
+
+        response = described_class.new(openai_api_key: "test-key").chat(messages: messages, model: "gpt-4o")
+
+        expect(response.tool_calls.first.arguments).to eq({})
+        expect(response.tool_calls.first.arguments_error).to eq("arguments must be a JSON object")
+      end
+    end
   end
 
   describe "#chat_stream" do

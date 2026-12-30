@@ -16,6 +16,9 @@ Warning.process do |warning|
   next if warning.include?("vendor/")
   next if warning.include?("bundle/")
   next if warning.include?(".bundle/")
+  # io-event's native code uses IO::Buffer for IO under the fiber scheduler and Ruby
+  # attributes the experimental warning to the repo line that ran the IO, not to the gem.
+  next if warning.include?("IO::Buffer is experimental")
 
   raise "Warning in your code: #{warning}"
 end
@@ -49,6 +52,7 @@ VCR.configure do |config|
   config.configure_rspec_metadata!
   config.filter_sensitive_data("<ANTHROPIC_API_KEY>") { ENV.fetch("ANTHROPIC_API_KEY", nil) }
   config.filter_sensitive_data("<OPENROUTER_API_KEY>") { ENV.fetch("OPENROUTER_API_KEY", nil) }
+  config.filter_sensitive_data("<TRUSTEDROUTER_API_KEY>") { ENV.fetch("TRUSTEDROUTER_API_KEY", nil) }
   config.filter_sensitive_data("<BRAVE_API_KEY>") { ENV.fetch("BRAVE_API_KEY", nil) }
 end
 
