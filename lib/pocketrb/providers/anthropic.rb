@@ -120,6 +120,17 @@ module Pocketrb
         raise ConfigurationError, "ANTHROPIC_API_KEY is required for #{self.class.name}"
       end
 
+      # Format messages for the API, dropping assistant turns with empty content: the API
+      # rejects them in every position except a prefill, and stored sessions may hold them
+      # @param messages [Array<Message>] conversation history to convert for the provider API
+      # @return [Array<Hash>] provider-formatted messages
+      def format_messages(messages)
+        messages.filter_map do |message|
+          formatted = format_message(message)
+          formatted unless message.role == Role::ASSISTANT && formatted[:content].empty?
+        end
+      end
+
       private
 
       # Build Faraday HTTP client with API key authentication headers
@@ -272,13 +283,14 @@ module Pocketrb
         content.to_s
       end
 
-      # Format assistant message content including tool use blocks
+      # Format assistant message content including tool use blocks. Blank text is left out:
+      # the API rejects text blocks without non-whitespace text
       # @param message [Message] assistant message with optional tool calls
       # @return [String, Array<Hash>] formatted content blocks
       def format_assistant_content(message)
         blocks = []
 
-        blocks << { type: "text", text: message.content } if message.content && !message.content.empty?
+        blocks << { type: "text", text: message.content } if assistant_text?(message.content)
 
         message.tool_calls&.each do |tc|
           blocks << {
@@ -290,6 +302,16 @@ module Pocketrb
         end
 
         blocks.empty? ? "" : blocks
+      end
+
+      # Whether assistant content carries text the API accepts: non-empty and not whitespace only
+      # @param content [String, Array, nil] raw assistant message content
+      # @return [Boolean]
+      def assistant_text?(content)
+        return false if content.nil?
+        return !content.strip.empty? if content.is_a?(String)
+
+        !content.empty?
       end
 
       # Convert tool definitions to Anthropic format

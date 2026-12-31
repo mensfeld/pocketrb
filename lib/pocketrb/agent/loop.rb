@@ -172,8 +172,12 @@ module Pocketrb
           )
         end
 
-        # Save assistant response to session
-        session.add_assistant_message(final_response.content, tool_calls: final_response.tool_calls)
+        # An assistant turn with no text and no tool calls is invalid history for providers
+        # that reject empty non-final assistant turns, so an empty final answer is not stored.
+        # scrub keeps the check from raising on provider text with invalid UTF-8 bytes
+        unless final_response.content.to_s.scrub.strip.empty?
+          session.add_assistant_message(final_response.content, tool_calls: final_response.tool_calls)
+        end
         @sessions.save(session)
 
         publish_state_change(msg.session_key, :processing, :idle)
