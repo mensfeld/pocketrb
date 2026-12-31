@@ -5,7 +5,7 @@ source "https://rubygems.org"
 gemspec
 
 group :development, :test do
-  gem "debug", "~> 1.9"
+  gem "debug", "~> 1.11"
   gem "rake", "~> 13.0"
   gem "rspec", "~> 3.12"
   gem "simplecov", "~> 1.0", require: false
