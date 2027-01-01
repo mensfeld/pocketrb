@@ -48,6 +48,15 @@ RSpec.describe Pocketrb::CLI::Chat do
       expect { run_chat }.to output("Error: Pocketrb::ProviderError\n").to_stderr
     end
 
+    it "prints a scrubbed error line and logs the full message" do
+      allow(Pocketrb.logger).to receive(:debug)
+      allow(provider).to receive(:chat).and_raise(Pocketrb::ProviderError, "price \xE2\x82")
+      allow($stdin).to receive(:gets).and_return("one\n", "exit\n")
+
+      expect { run_chat }.to output("Error: price \uFFFD\n").to_stderr
+      expect(Pocketrb.logger).to have_received(:debug).with(a_string_starting_with("Chat turn failed"))
+    end
+
     it "stops the spinner before printing the error" do
       spinner = instance_double(TTY::Spinner)
       stderr_at_stop = nil

@@ -555,8 +555,11 @@ RSpec.describe Pocketrb::Agent::Loop do
       expect(replies.map(&:content)).to eq(
         ["Sorry, an error occurred while processing your message. Please try again.", "second"]
       )
-      expect(replies.map(&:reply_to)).to eq(%w[m1 m2])
+      expect(replies.map { |r| [r.channel, r.chat_id, r.reply_to] }).to eq(
+        [[:cli, "chat", "m1"], [:cli, "chat", "m2"]]
+      )
       expect(Pocketrb.logger).to have_received(:error).with(a_string_including("sk-secret"))
+      expect(history_roles(requests.last)).to eq(%w[user user])
     end
 
     it "returns the session to idle when the task is stopped mid-turn" do
