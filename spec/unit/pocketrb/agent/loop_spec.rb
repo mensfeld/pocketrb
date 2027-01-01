@@ -9,26 +9,34 @@ RSpec.describe Pocketrb::Agent::Loop do
   let(:requests) { [] }
   let(:agent) { build_agent(provider: provider) }
 
-  def build_agent(provider: Pocketrb::Providers::Anthropic.new)
+  def build_agent(provider: Pocketrb::Providers::Anthropic.new, **options)
     described_class.new(
       bus: Pocketrb::Bus::MessageBus.new,
       provider: provider,
       workspace: workspace,
-      enable_compaction: false
+      enable_compaction: false,
+      **options
     )
   end
 
-  def inbound(content, media: [])
+  def inbound(content, media: [], metadata: {})
     Pocketrb::Bus::InboundMessage.new(
-      channel: :cli, sender_id: "user", chat_id: "chat", content: content, media: media
+      channel: :cli, sender_id: "user", chat_id: "chat", content: content, media: media, metadata: metadata
     )
   end
 
   def script_provider(*responses)
     allow(provider).to receive(:chat) do |messages:, **|
       requests << messages.dup
-      responses.shift
+      response = responses.shift
+      raise response if response.is_a?(Exception)
+
+      response
     end
+  end
+
+  def history_roles(request)
+    request.reject { |m| m.role == Pocketrb::Providers::Role::SYSTEM }.map(&:role)
   end
 
   def tool_call(id, name, arguments = {})
@@ -400,15 +408,77 @@ RSpec.describe Pocketrb::Agent::Loop do
     end
   end
 
+  describe "history window" do
+    def single_calls(from, to)
+      (from..to).map { |i| tool_response(tool_call("t#{i}", "order", { "n" => i })) }
+    end
+
+    def fill_and_next
+      agent.register_tool(order_tool)
+      agent.process_message(inbound("fill"))
+      agent.process_message(inbound("next"))
+      requests.last.reject { |m| m.role == Pocketrb::Providers::Role::SYSTEM }
+    end
+
+    def orphan_results(history)
+      call_ids = history.filter_map { |m| m.tool_calls&.map(&:id) }.flatten
+      tool_messages(history).reject { |m| call_ids.include?(m.tool_call_id) }
+    end
+
+    it "drops the leading orphan result when the cut splits a tool pair" do
+      script_provider(*single_calls(1, 26), text_response("done"), text_response("next reply"))
+
+      history = fill_and_next
+
+      expect(orphan_results(history)).to be_empty
+      expect(history.first.tool_calls.map(&:id)).to eq(["t3"])
+    end
+
+    it "drops all orphan results when the cut splits a parallel call's results" do
+      script_provider(
+        tool_response(
+          tool_call("t1", "order", { "n" => 1 }),
+          tool_call("t2", "order", { "n" => 2 }),
+          tool_call("t3", "order", { "n" => 3 })
+        ),
+        *single_calls(4, 27),
+        empty_response,
+        text_response("next reply")
+      )
+
+      history = fill_and_next
+
+      expect(orphan_results(history)).to be_empty
+      expect(history.first.tool_calls.map(&:id)).to eq(["t4"])
+    end
+
+    it "sends only the current message when the whole window is orphan results" do
+      script_provider(
+        tool_response(*(1..60).map { |i| tool_call("t#{i}", "order", { "n" => i }) }),
+        empty_response,
+        text_response("next reply")
+      )
+
+      history = fill_and_next
+
+      expect(history.map(&:role)).to eq(["user"])
+    end
+
+    it "keeps a window that already starts on a complete tool pair" do
+      script_provider(*single_calls(1, 26), empty_response, text_response("next reply"))
+
+      history = fill_and_next
+
+      expect(history.size).to eq(51)
+      expect(history.first.tool_calls.map(&:id)).to eq(["t2"])
+    end
+  end
+
   describe "empty final answer" do
     let(:provider) { instance_double(Pocketrb::Providers::Base) }
 
     before do
       allow(provider).to receive(:default_model).and_return("test-model")
-    end
-
-    def history_roles(request)
-      request.reject { |m| m.role == Pocketrb::Providers::Role::SYSTEM }.map(&:role)
     end
 
     it "does not store an empty final answer after a tool call" do

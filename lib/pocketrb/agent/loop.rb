@@ -137,8 +137,12 @@ module Pocketrb
 
         # The session stores the current message with media metadata only; build_messages adds it
         # again with the inbound media objects, so leave it out of the history
+        # A window cut to the message limit can start with tool results whose tool call was cut
+        # off; providers reject a tool result without its tool call, so drop those leading ones
+        history = session.get_history(max_messages: 51)[0...-1]
+                        .drop_while { |message| message.role == Providers::Role::TOOL }
         messages = @context.build_messages(
-          history: session.get_history(max_messages: 51)[0...-1],
+          history: history,
           current: msg.content,
           media: msg.media,
           memory_context: memory_context
