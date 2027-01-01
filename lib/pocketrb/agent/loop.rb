@@ -7,7 +7,7 @@ module Pocketrb
   module Agent
     # Core agent processing loop
     class Loop
-      # Reply sent to the user when a provider request fails during a turn
+      # Reply sent to the user when a turn fails
       ERROR_REPLY = "Sorry, an error occurred while processing your message. Please try again."
 
       attr_reader :bus, :provider, :tools, :sessions, :context, :model, :max_iterations, :workspace, :memory_dir,
@@ -83,7 +83,7 @@ module Pocketrb
 
       # Start the agent loop (async)
       #
-      # A turn whose provider request fails is answered with the error reply
+      # A turn that fails is answered with the error reply
       def run
         @running = true
         Pocketrb.logger.info("Agent loop starting with model: #{@model}")
@@ -110,8 +110,8 @@ module Pocketrb
 
       # Process a single message (synchronous, for direct use)
       # @param msg [Bus::InboundMessage]
-      # @return [Bus::OutboundMessage, nil]
-      # @raise [StandardError] when the provider request fails; the session state returns to
+      # @return [Bus::OutboundMessage]
+      # @raise [StandardError] when the turn fails; the session state returns to
       #   idle before the error propagates
       def process_message(msg)
         # Update tools context with current channel info for message/send_file tools
