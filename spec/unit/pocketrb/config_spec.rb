@@ -231,7 +231,7 @@ RSpec.describe Pocketrb::Config do
   end
 
   describe "ENV variable deprecation warnings" do
-    let(:original_logger) { Pocketrb.logger }
+    let!(:original_logger) { Pocketrb.logger }
     let(:log_output) { StringIO.new }
 
     before do
