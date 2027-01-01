@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "ruby_llm"
 
 RSpec.describe Pocketrb::Agent::Loop do
   let(:workspace) { Dir.mktmpdir("pocketrb-loop") }
