@@ -58,14 +58,31 @@ module Pocketrb
             spinner = TTY::Spinner.new("[:spinner] Thinking...", format: :dots)
             spinner.auto_spin
 
-            response = agent_loop.process_message(msg)
-
-            spinner.stop
-            puts "\n#{response.content}" if response
+            begin
+              begin
+                response = agent_loop.process_message(msg)
+              ensure
+                spinner.stop
+              end
+              puts "\n#{response.content}" if response
+            rescue StandardError => e
+              shell.error("Error: #{error_summary(e)}")
+              Pocketrb.logger.debug("Chat turn failed: #{e.message}")
+            end
           end
         end
 
         say "\nGoodbye!", :yellow
+      end
+
+      private
+
+      # First non-blank line of an error message, so the user sees one line
+      # @param error [StandardError] the raised error
+      # @return [String]
+      def error_summary(error)
+        line = error.message.to_s.scrub.lines.map(&:strip).find { |l| !l.empty? }
+        line || error.class.name
       end
 
       default_task :call
