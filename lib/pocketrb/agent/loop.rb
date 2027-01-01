@@ -82,6 +82,7 @@ module Pocketrb
       end
 
       # Start the agent loop (async)
+      #
       # A turn whose provider request fails is answered with the error reply
       def run
         @running = true
@@ -172,8 +173,9 @@ module Pocketrb
         # again with the inbound media objects, so leave it out of the history
         # A window cut to the message limit can start with tool results whose tool call was cut
         # off; providers reject a tool result without its tool call, so drop those leading ones
-        history = session.get_history(max_messages: 51)[0...-1]
-                        .drop_while { |message| message.role == Providers::Role::TOOL }
+        history = session.get_history(max_messages: 51)[0...-1].drop_while do |message|
+          message.role == Providers::Role::TOOL
+        end
         messages = @context.build_messages(
           history: history,
           current: msg.content,

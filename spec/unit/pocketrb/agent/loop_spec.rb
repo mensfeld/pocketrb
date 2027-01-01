@@ -9,13 +9,13 @@ RSpec.describe Pocketrb::Agent::Loop do
   let(:requests) { [] }
   let(:agent) { build_agent(provider: provider) }
 
-  def build_agent(provider: Pocketrb::Providers::Anthropic.new, **options)
+  def build_agent(provider: Pocketrb::Providers::Anthropic.new, **)
     described_class.new(
       bus: Pocketrb::Bus::MessageBus.new,
       provider: provider,
       workspace: workspace,
       enable_compaction: false,
-      **options
+      **
     )
   end
 
