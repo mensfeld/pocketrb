@@ -7,6 +7,9 @@ module Pocketrb
   module Agent
     # Core agent processing loop
     class Loop
+      # Reply sent to the user when a turn fails
+      ERROR_REPLY = "Sorry, an error occurred while processing your message. Please try again."
+
       attr_reader :bus, :provider, :tools, :sessions, :context, :model, :max_iterations, :workspace, :memory_dir,
                   :memory, :compaction
 
@@ -79,6 +82,8 @@ module Pocketrb
       end
 
       # Start the agent loop (async)
+      #
+      # A turn that fails is answered with the error reply
       def run
         @running = true
         Pocketrb.logger.info("Agent loop starting with model: #{@model}")
@@ -87,11 +92,10 @@ module Pocketrb
           while @running
             begin
               msg = @bus.consume_inbound
-              response = process_message(msg)
+              response = reply_to_message(msg)
               @bus.publish_outbound(response) if response
             rescue StandardError => e
-              Pocketrb.logger.error("Error processing message: #{e.message}")
-              Pocketrb.logger.error(e.backtrace.first(5).join("\n"))
+              log_error(e)
             end
           end
         end
@@ -106,7 +110,9 @@ module Pocketrb
 
       # Process a single message (synchronous, for direct use)
       # @param msg [Bus::InboundMessage]
-      # @return [Bus::OutboundMessage, nil]
+      # @return [Bus::OutboundMessage]
+      # @raise [StandardError] when the turn fails; the session state returns to
+      #   idle before the error propagates
       def process_message(msg)
         # Update tools context with current channel info for message/send_file tools
         @tools.update_context(
@@ -119,6 +125,34 @@ module Pocketrb
 
         publish_state_change(msg.session_key, :idle, :processing)
 
+        begin
+          run_turn(session, msg)
+        ensure
+          publish_state_change(msg.session_key, :processing, :idle)
+        end
+      end
+
+      # Register an additional tool
+      # @param tool [Tools::Base] Tool instance to add to the registry
+      # @return [void]
+      def register_tool(tool)
+        @tools.register(tool)
+      end
+
+      # Update the system prompt
+      # @param prompt [String] New system prompt to use for subsequent messages
+      # @return [void]
+      def update_system_prompt(prompt)
+        @context.update_system_prompt(prompt)
+      end
+
+      private
+
+      # Run one agent turn: compaction, context building and the tool loop until a final answer
+      # @param session [Session::Session] session the message belongs to
+      # @param msg [Bus::InboundMessage] inbound message being answered
+      # @return [Bus::OutboundMessage] the agent's reply
+      def run_turn(session, msg)
         # Compact session history if needed (before building messages)
         if @compaction&.needs_compaction?(session.messages)
           @compaction.schedule_compaction(session)
@@ -137,8 +171,13 @@ module Pocketrb
 
         # The session stores the current message with media metadata only; build_messages adds it
         # again with the inbound media objects, so leave it out of the history
+        # A window cut to the message limit can start with tool results whose tool call was cut
+        # off; providers reject a tool result without its tool call, so drop those leading ones
+        history = session.get_history(max_messages: 51)[0...-1].drop_while do |message|
+          message.role == Providers::Role::TOOL
+        end
         messages = @context.build_messages(
-          history: session.get_history(max_messages: 51)[0...-1],
+          history: history,
           current: msg.content,
           media: msg.media,
           memory_context: memory_context
@@ -180,32 +219,39 @@ module Pocketrb
         end
         @sessions.save(session)
 
-        publish_state_change(msg.session_key, :processing, :idle)
+        build_reply(msg, final_response.content || "")
+      end
 
-        # Build outbound message
+      # Process a message and answer a failed turn with the error reply instead of silence
+      # @param msg [Bus::InboundMessage]
+      # @return [Bus::OutboundMessage]
+      def reply_to_message(msg)
+        process_message(msg)
+      rescue StandardError => e
+        log_error(e)
+        build_reply(msg, ERROR_REPLY)
+      end
+
+      # Build the outbound reply to an inbound message
+      # @param msg [Bus::InboundMessage] message being answered
+      # @param content [String] reply text
+      # @return [Bus::OutboundMessage]
+      def build_reply(msg, content)
         Bus::OutboundMessage.new(
           channel: msg.channel,
           chat_id: msg.chat_id,
-          content: final_response.content || "",
+          content: content,
           reply_to: msg.metadata[:message_id]
         )
       end
 
-      # Register an additional tool
-      # @param tool [Tools::Base] Tool instance to add to the registry
+      # Log a message processing failure with its backtrace
+      # @param error [StandardError] the raised error
       # @return [void]
-      def register_tool(tool)
-        @tools.register(tool)
+      def log_error(error)
+        Pocketrb.logger.error("Error processing message: #{error.message}")
+        Pocketrb.logger.error(error.backtrace.first(5).join("\n"))
       end
-
-      # Update the system prompt
-      # @param prompt [String] New system prompt to use for subsequent messages
-      # @return [void]
-      def update_system_prompt(prompt)
-        @context.update_system_prompt(prompt)
-      end
-
-      private
 
       # Execute all tool calls from an LLM response and append results to the message list
       # @param session [Session::Session] active session to persist tool results into
