@@ -474,6 +474,213 @@ RSpec.describe Pocketrb::Agent::Loop do
     end
   end
 
+  describe "provider errors" do
+    it "raises and returns the session to idle when the provider fails on the first call" do
+      states = []
+      agent.bus.subscribe(:state) { |event| states << [event.from_state, event.to_state] }
+      script_provider(Pocketrb::ProviderError.new("provider down"), text_response("second"))
+
+      expect { agent.process_message(inbound("go")) }
+        .to raise_error(Pocketrb::ProviderError, "provider down")
+      expect(states).to eq([%i[idle processing], %i[processing idle]])
+
+      response = agent.process_message(inbound("next"))
+
+      expect(response.content).to eq("second")
+      expect(history_roles(requests.last)).to eq(%w[user user])
+      expect(requests.last.none? { |m| m.content.to_s.include?("provider down") }).to be true
+    end
+
+    it "keeps the tool pair in the history when the provider fails after a tool result" do
+      agent.register_tool(order_tool)
+      script_provider(
+        tool_response(tool_call("t1", "order", { "n" => 1 })),
+        Pocketrb::ProviderError.new("provider down"),
+        text_response("second")
+      )
+
+      expect { agent.process_message(inbound("go")) }.to raise_error(Pocketrb::ProviderError)
+
+      response = agent.process_message(inbound("next"))
+
+      expect(response.content).to eq("second")
+      expect(history_roles(requests.last)).to eq(%w[user assistant tool user])
+    end
+
+    it "lets Interrupt through and returns the session to idle" do
+      states = []
+      agent.bus.subscribe(:state) { |event| states << [event.from_state, event.to_state] }
+      script_provider(Interrupt.new)
+
+      expect { agent.process_message(inbound("go")) }.to raise_error(Interrupt)
+      expect(states).to eq([%i[idle processing], %i[processing idle]])
+    end
+
+    it "publishes one idle event when the turn ends at the iteration limit" do
+      limited = build_agent(max_iterations: 2)
+      limited.register_tool(order_tool)
+      states = []
+      limited.bus.subscribe(:state) { |event| states << [event.from_state, event.to_state] }
+      script_provider(
+        tool_response(tool_call("t1", "order", { "n" => 1 })),
+        tool_response(tool_call("t2", "order", { "n" => 2 }))
+      )
+
+      limited.process_message(inbound("go"))
+
+      expect(states).to eq([%i[idle processing], %i[processing idle]])
+    end
+
+    it "answers a failed turn with the error reply and serves the next message" do
+      allow(Pocketrb.logger).to receive(:error)
+      script_provider(
+        Pocketrb::ProviderError.new("provider down\nrequest body: sk-secret"),
+        text_response("second")
+      )
+      agent.bus.publish_inbound(inbound("one", metadata: { message_id: "m1" }))
+      agent.bus.publish_inbound(inbound("two", metadata: { message_id: "m2" }))
+
+      replies = []
+      Sync do
+        task = agent.run
+        begin
+          replies << agent.bus.consume_outbound
+          replies << agent.bus.consume_outbound
+        ensure
+          task.stop
+        end
+      end
+
+      expect(replies.map(&:content)).to eq(
+        ["Sorry, an error occurred while processing your message. Please try again.", "second"]
+      )
+      expect(replies.map(&:reply_to)).to eq(%w[m1 m2])
+      expect(Pocketrb.logger).to have_received(:error).with(a_string_including("sk-secret"))
+    end
+
+    it "returns the session to idle when the task is stopped mid-turn" do
+      started = Async::Queue.new
+      release = Async::Queue.new
+      allow(provider).to receive(:chat) do
+        started.enqueue(true)
+        release.dequeue
+        text_response("never")
+      end
+      states = []
+      agent.bus.subscribe(:state) { |event| states << [event.from_state, event.to_state] }
+      agent.bus.publish_inbound(inbound("one"))
+
+      Sync do
+        task = agent.run
+        started.dequeue
+        task.stop
+      end
+
+      expect(states).to eq([%i[idle processing], %i[processing idle]])
+      expect(agent.bus.pending_outbound?).to be false
+    end
+
+    it "keeps the loop running when publishing a reply fails" do
+      allow(Pocketrb.logger).to receive(:error)
+      script_provider(text_response("first"), text_response("second"))
+      allow(agent.bus).to receive(:publish_outbound).and_wrap_original do |original, message|
+        raise Pocketrb::Error, "bus down" if message.content == "first"
+
+        original.call(message)
+      end
+      agent.bus.publish_inbound(inbound("one"))
+      agent.bus.publish_inbound(inbound("two"))
+
+      contents = []
+      Sync do
+        task = agent.run
+        begin
+          contents << agent.bus.consume_outbound.content
+        ensure
+          task.stop
+        end
+      end
+
+      expect(contents).to eq(["second"])
+    end
+  end
+
+  describe "truncated tool call" do
+    def stub_truncated_then_good
+      stub_request(:post, "https://api.openai.com/v1/responses")
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: {
+            "id" => "resp_1",
+            "object" => "response",
+            "status" => "incomplete",
+            "incomplete_details" => { "reason" => "max_output_tokens" },
+            "model" => "gpt-4o",
+            "output" => [
+              { "type" => "function_call", "id" => "fc_1", "call_id" => "call_1",
+                "name" => "read_file", "arguments" => '{"path": "a' }
+            ],
+            "usage" => { "input_tokens" => 1, "output_tokens" => 1 }
+          }.to_json
+        )
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: {
+            "id" => "resp_2",
+            "object" => "response",
+            "model" => "gpt-4o",
+            "output" => [
+              { "type" => "message", "role" => "assistant",
+                "content" => [{ "type" => "output_text", "text" => "second reply" }] }
+            ],
+            "usage" => { "input_tokens" => 1, "output_tokens" => 1 }
+          }.to_json
+        )
+    end
+
+    it "raises ToolCallTruncatedError and returns the session to idle" do
+      stub_truncated_then_good
+      ruby_agent = build_agent(
+        provider: Pocketrb::Providers::RubyLLMProvider.new(openai_api_key: "test-key"),
+        model: "gpt-4o"
+      )
+      states = []
+      ruby_agent.bus.subscribe(:state) { |event| states << [event.from_state, event.to_state] }
+
+      expect { ruby_agent.process_message(inbound("go")) }.to raise_error(RubyLLM::ToolCallTruncatedError)
+
+      expect(states).to eq([%i[idle processing], %i[processing idle]])
+    end
+
+    it "answers a truncated tool call with the error reply and serves the next message" do
+      stub_truncated_then_good
+      ruby_agent = build_agent(
+        provider: Pocketrb::Providers::RubyLLMProvider.new(openai_api_key: "test-key"),
+        model: "gpt-4o"
+      )
+      allow(Pocketrb.logger).to receive(:error)
+      ruby_agent.bus.publish_inbound(inbound("one"))
+      ruby_agent.bus.publish_inbound(inbound("two"))
+
+      contents = []
+      Sync do
+        task = ruby_agent.run
+        begin
+          contents << ruby_agent.bus.consume_outbound.content
+          contents << ruby_agent.bus.consume_outbound.content
+        ensure
+          task.stop
+        end
+      end
+
+      expect(contents).to eq(
+        ["Sorry, an error occurred while processing your message. Please try again.", "second reply"]
+      )
+    end
+  end
+
   describe "empty final answer" do
     let(:provider) { instance_double(Pocketrb::Providers::Base) }
 
