@@ -9,7 +9,7 @@ A pocket-sized Ruby AI agent framework with multi-LLM support and advanced capab
 ## Features
 
 - **Clean async architecture**: MessageBus, proper tool_use API, async processing
-- **Multi-LLM support**: Claude API, OpenRouter, TrustedRouter, OpenAI-compatible APIs, RubyLLM, Claude CLI (subscription)
+- **Multi-LLM support**: Claude API, OpenRouter, TrustedRouter, Infron, OpenAI-compatible APIs, RubyLLM, Claude CLI (subscription)
 - **Multi-channel**: CLI, Telegram, WhatsApp (via bridge)
 - **Advanced features**: Planning system, context compaction, runtime skills system
 - **Simple memory**: JSON-based memory with keyword matching (no external dependencies)
@@ -54,7 +54,7 @@ pocketrb chat [options]
 
 Options:
 - `-m, --model MODEL` - Model to use (default: claude-sonnet-5-5)
-- `-p, --provider PROVIDER` - LLM provider (anthropic, openrouter, trustedrouter, openai_compatible, ruby_llm, claude_cli)
+- `-p, --provider PROVIDER` - LLM provider (anthropic, openrouter, trustedrouter, infron, openai_compatible, ruby_llm, claude_cli)
 - `-w, --workspace DIR` - Workspace directory for file access
 - `-M, --memory-dir DIR` - Memory/persona directory (default: same as workspace)
 - `-s, --system-prompt TEXT` - Custom system prompt
@@ -321,6 +321,17 @@ export TRUSTEDROUTER_API_KEY=your-key
 pocketrb chat --provider trustedrouter --model anthropic/claude-sonnet-5.5
 ```
 
+### Infron
+
+Set `INFRON_API_KEY` in your environment or configure `infron_api_key` in your workspace.
+Use the full [Infron model ID](https://infron.ai/docs/frameworks-and-integrations/openai-sdk), including the vendor prefix:
+
+```bash
+pocketrb chat --provider infron --model openai/gpt-4o-mini
+```
+
+The provider defaults to `openai/gpt-4o-mini`. Its public model lookup sends no API key and excludes retired models, display-only entries and non-chat services.
+
 ### OpenAI-compatible servers (local models)
 
 Any server with the OpenAI chat completions API: vLLM, llama.cpp server, llamafile, LM Studio, Ollama or OpenAI itself. Set the base URL (up to and including `/v1`) and the model name the server serves in `.pocketrb/config.yml`:
@@ -469,11 +480,12 @@ pocketrb config get model
 | `ANTHROPIC_API_KEY` | Anthropic API key |
 | `OPENROUTER_API_KEY` | OpenRouter API key |
 | `TRUSTEDROUTER_API_KEY` | TrustedRouter API key |
+| `INFRON_API_KEY` | Infron API key |
 | `OPENAI_COMPATIBLE_BASE_URL` | Base URL for the `openai_compatible` provider |
 | `OPENAI_COMPATIBLE_API_KEY` | API key for the `openai_compatible` provider (optional) |
 | `BRAVE_API_KEY` | Brave Search API key (for web_search tool) |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token |
-| `POCKETRB_PROVIDER` | Default provider (anthropic, openrouter, trustedrouter, openai_compatible, ruby_llm, claude_cli) |
+| `POCKETRB_PROVIDER` | Default provider (anthropic, openrouter, trustedrouter, infron, openai_compatible, ruby_llm, claude_cli) |
 | `POCKETRB_MODEL` | Default model |
 | `POCKETRB_LOG_LEVEL` | Log level (debug, info, warn, error) |
 | `POCKETRB_AUTONOMOUS` | Enable autonomous mode (1, true) - skips permission prompts |

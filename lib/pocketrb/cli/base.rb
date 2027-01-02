@@ -44,7 +44,12 @@ module Pocketrb
       # @return [Providers::Base] provider instance
       def create_provider(config)
         provider_name = config[:provider]&.to_sym || :anthropic
-        Providers::Registry.get(provider_name, config.provider_config)
+        provider = Providers::Registry.get(provider_name, config.provider_config)
+        # The global default belongs to a different provider. Respect explicit model choices.
+        if provider_name == :infron && !options[:model] && config[:model] == Pocketrb::Config::DEFAULTS[:model]
+          config[:model] = provider.default_model
+        end
+        provider
       end
 
       # Handle cron job execution

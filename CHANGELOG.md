@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Enhancement: Add the `infron` provider with separate credentials and chat model discovery from the public [Infron catalog](https://llm.onerouter.pro/v1/models).
 - Enhancement: Add `trustedrouter` provider for the [TrustedRouter](https://trustedrouter.com/) gateway, configured with `trustedrouter_api_key` or `TRUSTEDROUTER_API_KEY`
 
 ### Removed

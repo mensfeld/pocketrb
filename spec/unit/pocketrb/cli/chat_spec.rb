@@ -19,6 +19,18 @@ RSpec.describe Pocketrb::CLI::Chat do
   end
 
   describe "#call" do
+    it "uses the Infron provider default instead of the global model" do
+      allow($stdin).to receive(:gets).and_return("exit\n")
+      expect { Pocketrb::CLI.start(["chat", "--workspace", workspace, "--provider", "infron"]) }
+        .to output(/Pocketrb Chat - test-model/).to_stdout
+    end
+
+    it "preserves the selected Infron model" do
+      allow($stdin).to receive(:gets).and_return("exit\n")
+      expect { Pocketrb::CLI.start(["chat", "--workspace", workspace, "--provider", "infron", "--model", "openai/gpt-5-mini"]) }
+        .to output(%r{Pocketrb Chat - openai/gpt-5-mini}).to_stdout
+    end
+
     it "prints one error line and keeps the session running" do
       calls = 0
       allow(provider).to receive(:chat) do

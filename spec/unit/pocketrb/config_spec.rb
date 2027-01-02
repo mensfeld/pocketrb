@@ -118,6 +118,11 @@ RSpec.describe Pocketrb::Config do
       expect(provider_config[:anthropic_api_key]).to eq("test-key")
     end
 
+    it "passes the configured Infron API key to the provider" do
+      config[:infron_api_key] = "test-key"
+      expect(config.provider_config[:infron_api_key]).to eq("test-key")
+    end
+
     it "includes the TrustedRouter API key from config" do
       config[:trustedrouter_api_key] = "test-key"
       expect(config.provider_config[:trustedrouter_api_key]).to eq("test-key")

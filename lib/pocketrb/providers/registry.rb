@@ -74,6 +74,7 @@ module Pocketrb
         register(:anthropic, Anthropic)
         register(:openrouter, OpenRouter)
         register(:trustedrouter, TrustedRouter)
+        register(:infron, Infron)
         register(:openai_compatible, OpenAICompatible)
         register(:ruby_llm, RubyLLMProvider)
         register(:claude_cli, ClaudeCLI)
